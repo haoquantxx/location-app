@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Download & setup — GeoTeleport</title><link rel="stylesheet" href="/css/landing.css"></head>
+<body class="subpage"><header class="site-header wrap"><a class="brand" href="/"><span class="brand-mark">⌖</span><span>GeoTeleport</span></a><nav class="header-nav"><a class="text-link" href="/">Home</a><a class="btn btn-primary" href="/downloads/GeoTeleport-macOS-arm64.zip" download>Download for Mac ↓</a></nav></header>
+<main class="article wrap"><p class="eyebrow">GETTING STARTED</p><h1>Set up GeoTeleport.</h1><p class="lede">Choose the native Mac app for local testing, or start the full-stack web workspace on the Mac paired with your iOS devices.</p>
+<section><h2>Native Mac app</h2><p>Download the Apple silicon build, open the ZIP, then drag <code>GeoTeleport.app</code> into Applications. Requires macOS 14 or later. This local build is ad-hoc signed; Control-click the app and choose Open on first launch.</p><a class="btn btn-primary" href="/downloads/GeoTeleport-macOS-arm64.zip" download>Download GeoTeleport ↓</a></section>
+<section><h2>Web workspace requirements</h2><p>Install Node.js 22.13+, Xcode, and an iOS Simulator runtime. The app uses Node's built-in SQLite database; there is no cloud project, mail service, or credential setup.</p></section>
+<section><h2>Configure the database</h2><p>Nothing to configure. On first launch, GeoTeleport creates <code>data/geoteleport.sqlite</code> and applies its schema automatically. Copy <code>.env.example</code> to <code>.env</code> only if you need to change local server settings or the database directory.</p></section>
+<section><h2>Run server and worker</h2><pre><code>npm start
+# In a second terminal
+npm run worker</code></pre><p>Open <code>http://127.0.0.1:8787</code> and choose Sign up. The workspace is at <code>http://127.0.0.1:8787/app</code>. Both processes must run on the Mac paired with the devices; the server intentionally binds to loopback.</p></section>
+<section><h2>Connect a device</h2><p>Start an iOS Simulator in Xcode, or connect and pair an iPhone or iPad. Accept Trust This Computer and enable Developer Mode if iOS requests it. In the workspace, refresh devices, select a place, and queue a location action. Open Activity to follow its progress.</p></section>
+<section><h2>Build the Mac app from source</h2><pre><code>./build.sh
+./package-app.sh</code></pre><p>The ZIP is generated at <code>public/downloads/GeoTeleport-macOS-arm64.zip</code>.</p></section></main>
+<footer class="site-footer wrap"><a class="brand" href="/"><span class="brand-mark">⌖</span><span>GeoTeleport</span></a><nav><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav><span class="fine">A Mac app and local web workspace.</span></footer></body></html>

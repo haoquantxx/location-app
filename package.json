@@ -1,0 +1,14 @@
+{
+  "name": "geoteleport",
+  "version": "1.1.0",
+  "private": true,
+  "description": "GeoTeleport native Mac app, local account portal, and device-control web companion",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "worker": "node src/worker.js",
+    "reset-password": "node src/cli/reset-password.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22.13" }
+}
