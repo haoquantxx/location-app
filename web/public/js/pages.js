@@ -10,8 +10,8 @@
     el.textContent = text || '';
   }
 
-  function passwordOk(pw) {
-    return pw.length >= 10 && /[A-Za-z]/.test(pw) && /[0-9]/.test(pw);
+  function queryIntent() {
+    return new URLSearchParams(window.location.search).get('intent') || '';
   }
 
   function updatePwRules(panel, pw, showErrors) {
@@ -42,6 +42,15 @@
     pwToggle.textContent = showing ? 'Show' : 'Hide';
   });
 
+  async function joinThenConfirm() {
+    const result = await window.LocationAppAuth.joinWaitlist('location-app');
+    if (!result.ok) {
+      window.location.assign('/waitlist/confirmed?product=location-app');
+      return;
+    }
+    window.location.assign('/waitlist/confirmed?product=location-app');
+  }
+
   async function bootAuth() {
     const root = document.querySelector('[data-auth-page]');
     if (!root) return;
@@ -58,46 +67,32 @@
       return;
     }
 
-    if (session.user && (page === 'signin' || page === 'signup')) {
-      await finishWaitlist();
+    if (session.user && page === 'signup') {
+      if (queryIntent() === 'waitlist') {
+        await joinThenConfirm();
+        return;
+      }
+      window.location.assign('/account');
       return;
     }
 
-    if (page === 'verify-email') {
-      const params = new URLSearchParams(window.location.search);
-      const tokenHash = params.get('token_hash') || params.get('token');
-      const type = params.get('type') || 'signup';
-      const okWrap = $('[data-verify-ok]', root);
-      const badWrap = $('[data-verify-expired]', root);
-      if (!tokenHash) {
-        if (okWrap) okWrap.hidden = true;
-        if (badWrap) badWrap.hidden = false;
+    if (session.user && page === 'signin') {
+      if (queryIntent() === 'waitlist') {
+        window.location.assign('/waitlist?product=location-app&intent=waitlist');
         return;
       }
-      const { response } = await window.LocationAppAuth.api('/api/auth/verify', {
-        method: 'POST',
-        body: JSON.stringify({ tokenHash, type }),
-      });
-      if (response.ok) {
-        await finishWaitlist();
-      } else {
-        if (okWrap) okWrap.hidden = true;
-        if (badWrap) badWrap.hidden = false;
-      }
+      window.location.assign('/account');
       return;
     }
 
     if (page === 'reset-password') {
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const accessToken = hash.get('access_token');
-      if (!accessToken) {
+      if (!session.user) {
         const okWrap = $('[data-reset-form]', root);
         const badWrap = $('[data-verify-expired]', root);
         if (okWrap) okWrap.hidden = true;
         if (badWrap) badWrap.hidden = false;
         return;
       }
-      root.dataset.accessToken = accessToken;
     }
 
     if (!form) return;
@@ -112,6 +107,7 @@
       setAlert(alertBox, 'error', '');
       const emailInput = form.querySelector('input[type="email"]');
       const pwInput = form.querySelector('input[data-field="password"]');
+      const ageInput = form.querySelector('input[name="age16"]');
       const submitBtn = form.querySelector('button[type="submit"]');
       let hasError = false;
 
@@ -150,6 +146,20 @@
         }
       }
 
+      if (ageInput && !ageInput.checked) {
+        const err = form.querySelector('[data-error-age]');
+        ageInput.setAttribute('aria-invalid', 'true');
+        if (err) {
+          err.hidden = false;
+          err.textContent = "Confirm that you're 16 or older.";
+        }
+        hasError = true;
+      } else if (ageInput) {
+        ageInput.removeAttribute('aria-invalid');
+        const err = form.querySelector('[data-error-age]');
+        if (err) err.hidden = true;
+      }
+
       if (hasError) return;
 
       submitBtn.disabled = true;
@@ -167,17 +177,25 @@
               : "Email or password didn't match.");
             return;
           }
-          await finishWaitlist();
+          if (queryIntent() === 'waitlist') {
+            window.location.assign('/waitlist?product=location-app&intent=waitlist');
+          } else {
+            window.location.assign('/account');
+          }
         } else if (page === 'signup') {
           const result = await window.LocationAppAuth.signUp({
             email: emailInput.value.trim(),
             password: pwInput.value,
+            age16: Boolean(ageInput && ageInput.checked),
+            intent: queryIntent(),
           });
           if (!result.ok) {
             if (result.code === 'account_exists') {
               setAlert(alertBox, 'error', 'An account with this email already exists. Sign in instead or reset your password.');
             } else if (result.code === 'weak_password') {
               setAlert(alertBox, 'error', 'Password must meet all three rules below.');
+            } else if (result.code === 'age_required') {
+              setAlert(alertBox, 'error', "Confirm that you're 16 or older.");
             } else {
               setAlert(alertBox, 'error', "Couldn't reach the server. Check your connection and try again. Nothing was changed.");
             }
@@ -185,8 +203,10 @@
           }
           if (result.needsConfirmation) {
             window.location.assign('/check-email?flow=signup&product=location-app&intent=waitlist');
+          } else if (queryIntent() === 'waitlist') {
+            await joinThenConfirm();
           } else {
-            await finishWaitlist();
+            window.location.assign('/account');
           }
         } else if (page === 'forgot-password') {
           await window.LocationAppAuth.api('/api/auth/forgot', {
@@ -197,7 +217,7 @@
         } else if (page === 'reset-password') {
           const { response } = await window.LocationAppAuth.api('/api/auth/reset', {
             method: 'POST',
-            body: JSON.stringify({ accessToken: root.dataset.accessToken, password: pwInput.value }),
+            body: JSON.stringify({ password: pwInput.value }),
           });
           if (!response.ok) {
             setAlert(alertBox, 'error', 'This link has expired. Request a new reset link.');
@@ -214,29 +234,52 @@
     });
   }
 
-  async function finishWaitlist() {
-    const result = await window.LocationAppAuth.joinWaitlist('location-app');
-    if (!result.ok) {
-      window.location.assign('/waitlist/confirmed?product=location-app&state=not-open');
+  async function bootJoin() {
+    const root = document.querySelector('[data-waitlist-join]');
+    if (!root) return;
+    const session = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({ configured: false, user: null }));
+    const alertBox = root.querySelector('[data-form-alert]');
+    if (!session.configured) {
+      setAlert(alertBox, 'review', "Sign-in isn't open yet.");
+      root.querySelectorAll('button').forEach((el) => { el.disabled = true; });
       return;
     }
-    const status = result.data && result.data.status;
-    const state = status === 'already_on_list' ? 'already-on-list' : 'new';
-    window.location.assign('/waitlist/confirmed?product=location-app&state=' + state);
+    if (!session.user) {
+      window.location.replace('/signin?product=location-app&intent=waitlist');
+      return;
+    }
+    const state = await window.LocationAppAuth.waitlistState();
+    if (state.ok && state.data && state.data.onList) {
+      window.location.replace('/waitlist/confirmed?product=location-app');
+      return;
+    }
+    const btn = root.querySelector('[data-join-waitlist]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const result = await window.LocationAppAuth.joinWaitlist('location-app');
+      if (!result.ok) {
+        setAlert(alertBox, 'error', (result.data && result.data.message) || "The waitlist isn't open yet.");
+        btn.disabled = false;
+        return;
+      }
+      window.location.assign('/waitlist/confirmed?product=location-app');
+    });
   }
 
   async function bootConfirmed() {
     const root = document.querySelector('[data-waitlist-confirmed]');
     if (!root) return;
-    const params = new URLSearchParams(window.location.search);
     const session = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({ configured: false, user: null }));
     const newWrap = root.querySelector('[data-wl-new]');
     const alreadyWrap = root.querySelector('[data-wl-already]');
+    const joinWrap = root.querySelector('[data-wl-join]');
     const closedWrap = root.querySelector('[data-wl-closed]');
 
     if (!session.configured) {
       if (newWrap) newWrap.hidden = true;
       if (alreadyWrap) alreadyWrap.hidden = true;
+      if (joinWrap) joinWrap.hidden = true;
       if (closedWrap) {
         closedWrap.hidden = false;
         closedWrap.querySelector('[data-closed-copy]').textContent = "Sign-in isn't open yet.";
@@ -248,20 +291,35 @@
       return;
     }
 
-    let state = params.get('state');
-    if (state !== 'already-on-list' && state !== 'not-open') {
-      const result = await window.LocationAppAuth.joinWaitlist('location-app');
-      if (!result.ok) state = 'not-open';
-      else state = result.data && result.data.status === 'already_on_list' ? 'already-on-list' : 'new';
-    }
+    const serverState = root.getAttribute('data-server-state') || '';
+    let state = serverState;
+    const lookup = await window.LocationAppAuth.waitlistState();
+    if (lookup.ok && lookup.data && lookup.data.state) state = lookup.data.state;
+    if (!state) state = 'not-joined';
 
     if (newWrap) newWrap.hidden = state !== 'new';
-    if (alreadyWrap) alreadyWrap.hidden = state !== 'already-on-list';
-    if (closedWrap) {
-      closedWrap.hidden = state !== 'not-open';
-      if (state === 'not-open') {
-        closedWrap.querySelector('[data-closed-copy]').textContent = "The waitlist isn't open yet.";
-      }
+    if (alreadyWrap) alreadyWrap.hidden = state !== 'already';
+    if (joinWrap) joinWrap.hidden = state !== 'not-joined';
+    if (closedWrap) closedWrap.hidden = state !== 'not-open';
+
+    const joinBtn = root.querySelector('[data-join-waitlist]');
+    if (joinBtn) {
+      joinBtn.addEventListener('click', async () => {
+        joinBtn.disabled = true;
+        const result = await window.LocationAppAuth.joinWaitlist('location-app');
+        if (!result.ok) {
+          if (closedWrap) {
+            if (newWrap) newWrap.hidden = true;
+            if (alreadyWrap) alreadyWrap.hidden = true;
+            if (joinWrap) joinWrap.hidden = true;
+            closedWrap.hidden = false;
+            closedWrap.querySelector('[data-closed-copy]').textContent = "The waitlist isn't open yet.";
+          }
+          joinBtn.disabled = false;
+          return;
+        }
+        window.location.assign('/waitlist/confirmed?product=location-app');
+      });
     }
   }
 
@@ -298,25 +356,10 @@
       }
       window.location.assign('/');
     });
-
-    const signOutBtn = root.querySelector('[data-sign-out]');
-    if (signOutBtn) {
-      signOutBtn.addEventListener('click', async () => {
-        await window.LocationAppAuth.signOut();
-        window.location.assign('/');
-      });
-    }
-  }
-
-  async function applyBillingFlag() {
-    const session = await fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({ billingEnabled: false }));
-    document.querySelectorAll('[data-billing]').forEach((el) => {
-      el.hidden = !session.billingEnabled;
-    });
   }
 
   bootAuth();
+  bootJoin();
   bootConfirmed();
   bootAccount();
-  applyBillingFlag();
 })();

@@ -4,10 +4,24 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createAuthAdapter } = require('./lib/auth-adapter');
+const {
+  CSRF_COOKIE,
+  WAITLIST_COOKIE,
+  randomToken,
+  parseCookies,
+  originAllowed,
+  csrfCookieFlags,
+  sessionCookieFlags,
+  csrfMatches,
+  clientIp,
+  createRateLimiter,
+} = require('./lib/security');
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
+const BILLING_DIR = path.join(ROOT, 'billing');
 const COPY = JSON.parse(fs.readFileSync(path.join(ROOT, 'copy.json'), 'utf8'));
+const PRODUCT = 'location-app';
 
 loadEnvFile(path.join(ROOT, '.env'));
 
@@ -57,31 +71,44 @@ const PAGE_ROUTES = {
   '/reset-password': 'reset-password.html',
   '/check-email': 'check-email.html',
   '/verify-email': 'verify-email.html',
+  '/waitlist': 'waitlist.html',
   '/waitlist/confirmed': 'waitlist-confirmed.html',
   '/account': 'account.html',
   '/privacy': 'privacy.html',
   '/terms': 'terms.html',
   '/contact': 'contact.html',
+  '/auth/confirm': 'auth-confirm.html',
 };
 
-function parseCookies(header) {
-  const out = {};
-  String(header || '').split(';').forEach((part) => {
-    const idx = part.indexOf('=');
-    if (idx < 1) return;
-    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
-  });
-  return out;
+const BILLING_STATIC = new Set([
+  '/css/billing.css',
+  '/js/billing.js',
+  '/billing/coming-soon.html',
+]);
+
+function billingEnabled() {
+  return String(process.env.BILLING_ENABLED || '0') === '1';
 }
 
-function cookieFlags(req) {
-  const proto = String(req.headers['x-forwarded-proto'] || '');
-  const secure = proto === 'https' ? '; Secure' : '';
-  return `Path=/; HttpOnly; SameSite=Lax${secure}`;
+function appBaseUrl() {
+  return String(process.env.APP_BASE_URL || '').replace(/\/+$/, '');
+}
+
+function confirmRedirect(intentWaitlist) {
+  const base = appBaseUrl();
+  const pathName = intentWaitlist ? '/auth/confirm?intent=waitlist' : '/auth/confirm';
+  return base ? `${base}${pathName}` : undefined;
+}
+
+function appendCookies(res, cookies) {
+  const next = [].concat(cookies).filter(Boolean);
+  if (!next.length) return;
+  const existing = res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie', existing ? [].concat(existing, next) : next);
 }
 
 function setSessionCookies(req, res, session) {
-  const flags = cookieFlags(req);
+  const flags = sessionCookieFlags(req);
   const cookies = [];
   if (session && session.accessToken) {
     cookies.push(`la_at=${encodeURIComponent(session.accessToken)}; ${flags}; Max-Age=${Number(session.expiresIn || 3600)}`);
@@ -89,15 +116,26 @@ function setSessionCookies(req, res, session) {
   if (session && session.refreshToken) {
     cookies.push(`la_rt=${encodeURIComponent(session.refreshToken)}; ${flags}; Max-Age=2592000`);
   }
-  if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  appendCookies(res, cookies);
 }
 
 function clearSessionCookies(req, res) {
-  const flags = cookieFlags(req);
-  res.setHeader('Set-Cookie', [
+  const flags = sessionCookieFlags(req);
+  appendCookies(res, [
     `la_at=; ${flags}; Max-Age=0`,
     `la_rt=; ${flags}; Max-Age=0`,
+    `${WAITLIST_COOKIE}=; ${flags}; Max-Age=0`,
   ]);
+}
+
+function ensureCsrf(req, res) {
+  const cookies = parseCookies(req.headers.cookie);
+  let token = String(cookies[CSRF_COOKIE] || '');
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    token = randomToken();
+    appendCookies(res, `${CSRF_COOKIE}=${encodeURIComponent(token)}; ${csrfCookieFlags(req)}; Max-Age=86400`);
+  }
+  return token;
 }
 
 function send(res, status, body, headers = {}) {
@@ -137,6 +175,13 @@ function readBody(req) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
+      const type = String(req.headers['content-type'] || '');
+      if (type.includes('application/x-www-form-urlencoded')) {
+        const params = new URLSearchParams(raw);
+        const out = {};
+        for (const [key, value] of params.entries()) out[key] = value;
+        return resolve(out);
+      }
       try { resolve(JSON.parse(raw)); } catch { resolve({}); }
     });
     req.on('error', reject);
@@ -148,6 +193,20 @@ function safePublicPath(urlPath) {
   const resolved = path.normalize(path.join(PUBLIC, decoded));
   if (!resolved.startsWith(PUBLIC)) return null;
   return resolved;
+}
+
+function isBillingPath(pathname) {
+  return pathname.startsWith('/api/billing')
+    || pathname.startsWith('/billing/')
+    || BILLING_STATIC.has(pathname);
+}
+
+function isAppPath(pathname) {
+  return pathname === '/app'
+    || pathname.startsWith('/app/')
+    || pathname === '/dashboard'
+    || pathname === '/dashboard.html'
+    || pathname.startsWith('/dashboard/');
 }
 
 async function currentUser(adapter, req, res) {
@@ -165,62 +224,184 @@ async function currentUser(adapter, req, res) {
   return user ? { user, accessToken: access } : null;
 }
 
+function injectHtml(html, { csrf, user, waitlistState, billing }) {
+  let out = String(html);
+  if (!out.includes('name="csrf-token"')) {
+    out = out.replace('</head>', `  <meta name="csrf-token" content="${csrf}">\n</head>`);
+  } else {
+    out = out.replace(/<meta name="csrf-token" content="[^"]*">/, `<meta name="csrf-token" content="${csrf}">`);
+  }
+  const signedIn = user ? 'true' : 'false';
+  if (out.includes('data-signed-in=')) {
+    out = out.replace(/data-signed-in="[^"]*"/, `data-signed-in="${signedIn}"`);
+  } else {
+    out = out.replace('<body', `<body data-signed-in="${signedIn}"`);
+  }
+  if (waitlistState) {
+    if (out.includes('data-server-state=')) {
+      out = out.replace(/data-server-state="[^"]*"/, `data-server-state="${waitlistState}"`);
+    } else {
+      out = out.replace('data-waitlist-confirmed', `data-waitlist-confirmed data-server-state="${waitlistState}"`);
+    }
+  }
+  if (billing) {
+    const snippetPath = path.join(BILLING_DIR, 'coming-soon.html');
+    if (fs.existsSync(snippetPath)) {
+      const snippet = fs.readFileSync(snippetPath, 'utf8');
+      out = out.replace('<!-- billing-slot -->', snippet);
+      if (!out.includes('/css/billing.css')) {
+        out = out.replace('</head>', '  <link rel="stylesheet" href="/css/billing.css">\n</head>');
+      }
+      if (!out.includes('/js/billing.js')) {
+        out = out.replace('</body>', '  <script src="/js/billing.js"></script>\n</body>');
+      }
+    }
+  } else {
+    out = out.replace('<!-- billing-slot -->', '');
+  }
+  return out;
+}
+
 function createServer(options = {}) {
   const adapter = options.adapter || adapterFromEnv(options.fetchImpl);
+  const waitlistByUser = options.waitlistByUser || new Map();
+  const waitlistLimiter = options.waitlistLimiter || createRateLimiter();
+
+  async function waitlistStateFor(current) {
+    if (!current || !current.user || !current.user.id) return 'not-joined';
+    const remembered = waitlistByUser.get(current.user.id);
+    if (remembered && remembered.onList) {
+      return remembered.already ? 'already' : 'new';
+    }
+    if (adapter.lookupWaitlist) {
+      try {
+        const lookup = await adapter.lookupWaitlist(PRODUCT, {
+          accessToken: current.accessToken,
+          userId: current.user.id,
+        });
+        if (lookup && lookup.ok) {
+          if (lookup.onList) {
+            waitlistByUser.set(current.user.id, { onList: true, already: true, status: 'already_on_list' });
+            return 'already';
+          }
+          return 'not-joined';
+        }
+      } catch {
+        // Fall through to the in-memory record for this user.
+      }
+    }
+    return remembered && remembered.onList ? (remembered.already ? 'already' : 'new') : 'not-joined';
+  }
+
+  async function requireStateChange(req, res, body) {
+    if (!originAllowed(req)) {
+      sendJson(res, 403, { ok: false, code: 'bad_origin', message: 'This request was blocked.' });
+      return false;
+    }
+    if (!csrfMatches(req, body)) {
+      sendJson(res, 403, { ok: false, code: 'bad_csrf', message: 'This request was blocked.' });
+      return false;
+    }
+    return true;
+  }
 
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
       const pathname = url.pathname;
+      const method = req.method || 'GET';
 
-      if (pathname === '/copy.json' && req.method === 'GET') {
+      if (!billingEnabled() && isBillingPath(pathname)) {
+        return send(res, 404, 'Not found', { 'Content-Type': 'text/plain; charset=utf-8' });
+      }
+
+      if (pathname === '/copy.json' && method === 'GET') {
         return send(res, 200, JSON.stringify(COPY), { 'Content-Type': 'application/json; charset=utf-8' });
       }
 
-      if (pathname === '/api/session' && req.method === 'GET') {
+      if (pathname === '/api/session' && method === 'GET') {
+        const csrf = ensureCsrf(req, res);
         if (!adapter.configured) {
-          return sendJson(res, 200, { configured: false, user: null, billingEnabled: billingEnabled() });
+          return sendJson(res, 200, { configured: false, user: null, csrf });
         }
         const current = await currentUser(adapter, req, res);
         return sendJson(res, 200, {
           configured: true,
           user: current ? current.user : null,
-          billingEnabled: billingEnabled(),
+          csrf,
         });
       }
 
-      if (pathname === '/waitlist' && req.method === 'POST') {
-        return handleWaitlist(adapter, req, res);
+      if (pathname === '/api/waitlist' && method === 'GET') {
+        if (!adapter.configured) {
+          return sendJson(res, 503, { ok: false, code: 'not_open', message: COPY.auth.waitlistNotOpen });
+        }
+        const current = await currentUser(adapter, req, res);
+        if (!current) return sendJson(res, 401, { error: 'signed_out' });
+        const state = await waitlistStateFor(current);
+        return sendJson(res, 200, {
+          ok: true,
+          onList: state === 'new' || state === 'already',
+          already: state === 'already',
+          state,
+        });
       }
 
-      if (pathname === '/account/delete' && req.method === 'POST') {
-        return handleAccountDelete(adapter, req, res);
+      if ((pathname === '/signup' || pathname === '/api/auth/signup') && method === 'POST') {
+        return handleSignup(adapter, req, res, requireStateChange);
+      }
+
+      if (pathname === '/waitlist' && method === 'POST') {
+        return handleWaitlist(adapter, req, res, {
+          requireStateChange,
+          waitlistByUser,
+          waitlistLimiter,
+        });
+      }
+
+      if (pathname === '/account/delete' && method === 'POST') {
+        return handleAccountDelete(adapter, req, res, requireStateChange);
       }
 
       if (pathname.startsWith('/api/')) {
-        return handleApi(adapter, req, res, url);
+        return handleApi(adapter, req, res, url, requireStateChange);
       }
 
-      if (pathname === '/account' && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (isAppPath(pathname) && (method === 'GET' || method === 'HEAD')) {
+        if (adapter.configured) {
+          const current = await currentUser(adapter, req, res);
+          if (current) return redirect(res, '/waitlist/confirmed?product=location-app');
+        }
+        return redirect(res, '/');
+      }
+
+      if ((pathname === '/account' || pathname === '/waitlist/confirmed' || pathname === '/waitlist') && (method === 'GET' || method === 'HEAD')) {
         if (adapter.configured) {
           const current = await currentUser(adapter, req, res);
           if (!current) return redirect(res, '/signin?product=location-app&intent=waitlist');
+        } else if (pathname === '/account' || pathname === '/waitlist/confirmed' || pathname === '/waitlist') {
+          return redirect(res, '/signin?product=location-app&intent=waitlist');
         }
       }
 
-      if ((pathname === '/app' || pathname === '/waitlist/confirmed') && (req.method === 'GET' || req.method === 'HEAD')) {
-        if (adapter.configured) {
-          const current = await currentUser(adapter, req, res);
-          if (!current) return redirect(res, '/signin?product=location-app&intent=waitlist');
-        }
-        if (pathname === '/app') {
-          return redirect(res, '/waitlist/confirmed?product=location-app');
-        }
+      if (pathname === '/auth/confirm' && (method === 'GET' || method === 'HEAD')) {
+        return handleAuthConfirm(adapter, req, res, url, waitlistByUser);
       }
 
-      if (PAGE_ROUTES[pathname] && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (PAGE_ROUTES[pathname] && (method === 'GET' || method === 'HEAD')) {
+        const csrf = ensureCsrf(req, res);
+        const current = adapter.configured ? await currentUser(adapter, req, res) : null;
+        let waitlistState = '';
+        if (pathname === '/waitlist/confirmed' && current) {
+          waitlistState = await waitlistStateFor(current);
+        }
         const filePath = path.join(PUBLIC, PAGE_ROUTES[pathname]);
-        const html = fs.readFileSync(filePath);
+        const html = injectHtml(fs.readFileSync(filePath, 'utf8'), {
+          csrf,
+          user: current && current.user,
+          waitlistState,
+          billing: billingEnabled(),
+        });
         return send(res, 200, html, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
@@ -228,7 +409,17 @@ function createServer(options = {}) {
         });
       }
 
-      if (req.method === 'GET' || req.method === 'HEAD') {
+      if (method === 'GET' || method === 'HEAD') {
+        if (billingEnabled() && (pathname === '/css/billing.css' || pathname === '/js/billing.js')) {
+          const billingFile = path.join(BILLING_DIR, path.basename(pathname));
+          if (fs.existsSync(billingFile)) {
+            const ext = path.extname(billingFile);
+            return send(res, 200, fs.readFileSync(billingFile), {
+              'Content-Type': MIME[ext] || 'application/octet-stream',
+              'Cache-Control': 'no-store',
+            });
+          }
+        }
         const filePath = safePublicPath(pathname);
         if (filePath && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
           const ext = path.extname(filePath);
@@ -259,32 +450,59 @@ function csp() {
   ].join('; ');
 }
 
-async function handleApi(adapter, req, res, url) {
-  if (!adapter.configured && url.pathname !== '/api/session') {
-    return sendJson(res, 503, { error: 'not_configured', message: COPY.auth.notOpen });
+function ageConfirmed(body) {
+  const value = body.age16 ?? body.ageConfirmed ?? body.age;
+  return value === true || value === 'true' || value === 'on' || value === '1' || value === 1;
+}
+
+async function handleSignup(adapter, req, res, requireStateChange) {
+  const body = await readBody(req);
+  if (!(await requireStateChange(req, res, body))) return;
+  if (!adapter.configured) {
+    return sendJson(res, 503, { ok: false, error: 'not_configured', message: COPY.auth.notOpen });
+  }
+  if (!ageConfirmed(body)) {
+    return sendJson(res, 400, { ok: false, code: 'age_required', message: "Confirm that you're 16 or older." });
+  }
+  const email = String(body.email || '').trim();
+  const password = String(body.password || '');
+  if (!email || !password) return sendJson(res, 400, { ok: false, error: 'invalid_input' });
+  const intentWaitlist = String(body.intent || '') === 'waitlist';
+  const result = await adapter.signUp({
+    email,
+    password,
+    redirectTo: confirmRedirect(intentWaitlist),
+  });
+  if (!result.ok) return sendJson(res, result.code === 'rate_limited' ? 429 : 400, result);
+  if (result.session) setSessionCookies(req, res, result.session);
+  return sendJson(res, 200, {
+    ok: true,
+    needsConfirmation: result.needsConfirmation,
+    user: result.session ? result.session.user : { email },
+  });
+}
+
+async function handleApi(adapter, req, res, url, requireStateChange) {
+  if (url.pathname.startsWith('/api/billing')) {
+    return sendJson(res, 404, { error: 'not_found' });
   }
 
   if (req.method !== 'POST' && req.method !== 'GET') {
     return sendJson(res, 405, { error: 'method_not_allowed' });
   }
 
-  if (url.pathname === '/api/auth/signup' && req.method === 'POST') {
+  if (req.method === 'POST') {
     const body = await readBody(req);
-    const email = String(body.email || '').trim();
-    const password = String(body.password || '');
-    if (!email || !password) return sendJson(res, 400, { error: 'invalid_input' });
-    const result = await adapter.signUp({ email, password });
-    if (!result.ok) return sendJson(res, result.code === 'rate_limited' ? 429 : 400, result);
-    if (result.session) setSessionCookies(req, res, result.session);
-    return sendJson(res, 200, {
-      ok: true,
-      needsConfirmation: result.needsConfirmation,
-      user: result.session ? result.session.user : { email },
-    });
+    req._parsedBody = body;
+    if (!(await requireStateChange(req, res, body))) return;
+  }
+
+  if (!adapter.configured && url.pathname !== '/api/session') {
+    return sendJson(res, 503, { error: 'not_configured', message: COPY.auth.notOpen });
   }
 
   if (url.pathname === '/api/auth/signin' && req.method === 'POST') {
-    const body = await readBody(req);
+    const body = req._parsedBody || {};
     const result = await adapter.signIn({
       email: String(body.email || '').trim(),
       password: String(body.password || ''),
@@ -305,30 +523,33 @@ async function handleApi(adapter, req, res, url) {
   }
 
   if (url.pathname === '/api/auth/forgot' && req.method === 'POST') {
-    const body = await readBody(req);
-    const base = process.env.APP_BASE_URL || '';
+    const body = req._parsedBody || {};
     await adapter.forgotPassword({
       email: String(body.email || '').trim(),
-      redirectTo: base ? `${base.replace(/\/+$/, '')}/reset-password` : undefined,
+      redirectTo: confirmRedirect(false),
     });
     return sendJson(res, 200, { ok: true });
   }
 
   if (url.pathname === '/api/auth/reset' && req.method === 'POST') {
-    const body = await readBody(req);
-    const token = String(body.accessToken || '');
-    const result = await adapter.resetPassword({ accessToken: token, password: String(body.password || '') });
+    const body = req._parsedBody || {};
+    const current = await currentUser(adapter, req, res);
+    if (!current) return sendJson(res, 401, { ok: false, code: 'expired_link' });
+    const result = await adapter.resetPassword({
+      accessToken: current.accessToken,
+      password: String(body.password || ''),
+    });
     if (!result.ok) return sendJson(res, 400, result);
     return sendJson(res, 200, { ok: true });
   }
 
   if (url.pathname === '/api/auth/verify' && req.method === 'POST') {
-    const body = await readBody(req);
+    const body = req._parsedBody || {};
     const result = await adapter.verifyEmail({
-      tokenHash: String(body.tokenHash || ''),
+      tokenHash: String(body.tokenHash || body.token_hash || ''),
       type: String(body.type || 'signup'),
     });
-    if (!result.ok) return sendJson(res, 400, result);
+    if (!result.ok) return sendJson(res, 400, { ok: false, code: 'expired_link', message: 'This link is invalid or has expired.' });
     if (result.session) setSessionCookies(req, res, result.session);
     return sendJson(res, 200, { ok: true, user: result.session && result.session.user });
   }
@@ -336,45 +557,56 @@ async function handleApi(adapter, req, res, url) {
   sendJson(res, 404, { error: 'not_found' });
 }
 
-function billingEnabled() {
-  return String(process.env.BILLING_ENABLED || '0') === '1';
-}
-
-async function handleWaitlist(adapter, req, res) {
+async function handleWaitlist(adapter, req, res, extras) {
+  const body = await readBody(req);
+  if (!(await extras.requireStateChange(req, res, body))) return;
   if (!adapter.configured) {
     return sendJson(res, 503, { ok: false, code: 'not_open', message: COPY.auth.waitlistNotOpen });
   }
   const current = await currentUser(adapter, req, res);
   if (!current) return sendJson(res, 401, { error: 'signed_out' });
-  const body = await readBody(req);
   if (body.email) {
     return sendJson(res, 400, { ok: false, code: 'no_email_field' });
   }
-  const product = String(body.product || body.p_product || 'location-app');
-  const cookies = parseCookies(req.headers.cookie);
-  const alreadyJoined = cookies.la_wl === product;
-  const result = await adapter.joinWaitlist(product, {
-    accessToken: current.accessToken,
-    alreadyJoined,
-  });
+
+  const ipKey = `ip:${clientIp(req)}`;
+  const userKey = `user:${current.user.id || current.user.email}`;
+  if (extras.waitlistLimiter.tooMany(ipKey) || extras.waitlistLimiter.tooMany(userKey)) {
+    return sendJson(res, 429, { ok: false, code: 'rate_limited', message: 'Too many waitlist requests. Please wait and try again.' });
+  }
+  extras.waitlistLimiter.hit(ipKey);
+  extras.waitlistLimiter.hit(userKey);
+
+  const product = String(body.product || body.p_product || PRODUCT);
+  const remembered = extras.waitlistByUser.get(current.user.id);
+  const result = await adapter.joinWaitlist(product, { accessToken: current.accessToken });
   if (!result.ok) {
     const status = result.code === 'not_open' ? 503 : 502;
     return sendJson(res, status, { ok: false, code: result.code, message: COPY.auth.waitlistNotOpen });
   }
-  const flags = cookieFlags(req);
-  const existing = res.getHeader('Set-Cookie');
-  const nextCookie = `la_wl=${encodeURIComponent(product)}; ${flags}; Max-Age=2592000`;
-  res.setHeader('Set-Cookie', existing ? [].concat(existing, nextCookie) : nextCookie);
-  return sendJson(res, 200, { ok: true, status: result.status || (alreadyJoined ? 'already_on_list' : 'added') });
+
+  const already = Boolean(result.already || (remembered && remembered.onList));
+  extras.waitlistByUser.set(current.user.id, {
+    onList: true,
+    already,
+    status: already ? 'already_on_list' : 'added',
+  });
+  return sendJson(res, 200, {
+    ok: true,
+    already,
+    status: already ? 'already_on_list' : 'added',
+    onList: true,
+  });
 }
 
-async function handleAccountDelete(adapter, req, res) {
+async function handleAccountDelete(adapter, req, res, requireStateChange) {
+  const body = await readBody(req);
+  if (!(await requireStateChange(req, res, body))) return;
   if (!adapter.configured) {
     return sendJson(res, 503, { ok: false, code: 'not_available', message: 'Account deletion is not available yet.' });
   }
   const current = await currentUser(adapter, req, res);
   if (!current) return sendJson(res, 401, { error: 'signed_out' });
-  const body = await readBody(req);
   const typed = String(body.confirm || '').trim();
   const password = String(body.password || '');
   if (typed !== 'DELETE' && !password) {
@@ -396,6 +628,88 @@ async function handleAccountDelete(adapter, req, res) {
   return sendJson(res, 200, { ok: true });
 }
 
+function renderConfirmPage({ csrf, user, ok, message, nextHref, nextLabel }) {
+  const filePath = path.join(PUBLIC, 'auth-confirm.html');
+  let html = fs.readFileSync(filePath, 'utf8');
+  html = injectHtml(html, { csrf, user, billing: false });
+  if (ok) {
+    html = html.replace('<div data-confirm-ok hidden>', '<div data-confirm-ok>');
+    html = html.replace(/<div data-confirm-error hidden>[\s\S]*?<\/div>\s*<\/section>/, '</section>');
+  } else {
+    html = html.replace(/<div data-confirm-ok hidden>[\s\S]*?<\/div>\s*<div data-confirm-error hidden>/, '<div data-confirm-error>');
+    html = html.replace(
+      /data-confirm-error-copy>[^<]*/,
+      `data-confirm-error-copy>${message || 'This link is invalid or has expired.'}`,
+    );
+  }
+  if (nextHref) {
+    html = html.replace('href="/waitlist/confirmed" data-confirm-next', `href="${nextHref}" data-confirm-next`);
+  }
+  if (nextLabel) {
+    html = html.replace('<span>Continue</span>', `<span>${nextLabel}</span>`);
+  }
+  return html;
+}
+
+async function handleAuthConfirm(adapter, req, res, url, waitlistByUser) {
+  const csrf = ensureCsrf(req, res);
+  const tokenHash = String(url.searchParams.get('token_hash') || '').trim();
+  const type = String(url.searchParams.get('type') || '').trim();
+  const allowedTypes = new Set(['signup', 'recovery', 'email_change', 'email']);
+
+  function fail(message) {
+    const html = renderConfirmPage({
+      csrf,
+      user: null,
+      ok: false,
+      message: message || 'This link is invalid or has expired.',
+    });
+    return send(res, 400, html, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': csp(),
+    });
+  }
+
+  if (!adapter.configured) return fail("Sign-in isn't open yet.");
+  if (!tokenHash || !allowedTypes.has(type)) return fail('This link is invalid or has expired.');
+
+  const result = await adapter.verifyEmail({ tokenHash, type });
+  if (!result.ok || !result.session) return fail('This link is invalid or has expired.');
+
+  setSessionCookies(req, res, result.session);
+
+  if (type === 'recovery') {
+    return redirect(res, '/reset-password');
+  }
+
+  const intentWaitlist = url.searchParams.get('intent') === 'waitlist';
+  if (intentWaitlist && result.session.user && result.session.user.id) {
+    const join = await adapter.joinWaitlist(PRODUCT, { accessToken: result.session.accessToken });
+    if (join.ok) {
+      waitlistByUser.set(result.session.user.id, {
+        onList: true,
+        already: Boolean(join.already),
+        status: join.already ? 'already_on_list' : 'added',
+      });
+      return redirect(res, '/waitlist/confirmed?product=location-app');
+    }
+  }
+
+  const html = renderConfirmPage({
+    csrf,
+    user: result.session.user,
+    ok: true,
+    nextHref: intentWaitlist ? '/waitlist' : '/account',
+    nextLabel: intentWaitlist ? 'Join the waitlist' : 'Account',
+  });
+  return send(res, 200, html, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': csp(),
+  });
+}
+
 if (require.main === module) {
   const server = createServer();
   server.listen(PORT, HOST, () => {
@@ -403,4 +717,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, adapterFromEnv, COPY };
+module.exports = { createServer, adapterFromEnv, COPY, billingEnabled };

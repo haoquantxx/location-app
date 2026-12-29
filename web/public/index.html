@@ -26,10 +26,34 @@
       </nav>
       <div class="header-actions">
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
-        <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
-        <a class="btn btn-primary" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+        <div class="header-auth" data-auth-guest>
+          <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+          <a class="btn btn-ghost" href="/signup?product=location-app&intent=waitlist"><span>Create account</span></a>
+          <a class="btn btn-primary header-cta" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+        </div>
+        <div class="header-auth" data-auth-user hidden>
+          <a class="btn btn-ghost" href="/account"><span>Account</span></a>
+          <button class="btn btn-ghost" type="button" data-sign-out><span>Sign out</span></button>
+        </div>
+        <button class="menu-toggle" type="button" data-menu-button aria-expanded="false" aria-controls="site-menu" aria-label="Open menu">
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
       </div>
     </div>
+    <nav id="site-menu" class="site-menu" hidden>
+      <a href="#how-it-works">How it will work</a>
+      <a href="#trust">What's built</a>
+      <a href="#faq">FAQ</a>
+      <a href="#coming-soon">Coming soon</a>
+      <div data-auth-guest>
+        <a href="/signin?product=location-app&intent=waitlist">Sign in</a>
+        <a href="/signup?product=location-app&intent=waitlist">Create account</a>
+      </div>
+      <div data-auth-user hidden>
+        <a href="/account">Account</a>
+        <button type="button" data-sign-out>Sign out</button>
+      </div>
+    </nav>
   </header>
 
   <main id="main">
@@ -37,7 +61,7 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <h1 class="hero-title">Set a test location on your iPhone, iPad or Simulator from your Mac.</h1>
-          <p class="hero-sub">The location app is a Mac app in development for developers and QA teams who need to check how an app behaves in another place. It finds connected devices and Simulators, lets you search a place or enter coordinates, and sets or resets the simulated location. Join the waitlist to hear when it opens.</p>
+          <p class="hero-sub">A Mac app for developers and QA teams: set or reset a test location on an iPhone, iPad or Simulator.</p>
           <div class="hero-cta-row">
             <a class="btn btn-primary" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
             <a class="btn" href="#how-it-works"><span>How it will work</span></a>
@@ -54,6 +78,7 @@
       <div class="container">
         <p class="section-eyebrow">How it will work</p>
         <h2 class="section-title" style="max-width:none;">How it will work</h2>
+        <p class="section-lead">The location app finds connected devices and Simulators, lets you search a place or enter coordinates, and sets or resets the simulated location.</p>
         <div class="steps-grid">
           <article class="step-card">
             <span class="step-num">01</span>
@@ -104,7 +129,7 @@
         <div class="faq-list">
           <details class="faq-item" open>
             <summary><span>Can I use the location app now?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-            <div class="faq-answer">Not yet. Join the waitlist, and we'll email you when it opens.</div>
+            <div class="faq-answer">Not yet. You can join the waitlist now.</div>
           </details>
           <details class="faq-item">
             <summary><span>Who is the location app for?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -127,10 +152,7 @@
         <p class="section-eyebrow">Coming soon</p>
         <h2 class="section-title">Coming soon</h2>
         <div class="roadmap-grid">
-          <article class="roadmap-card" data-billing hidden>
-            <h3>Session passes with no auto-renew.</h3>
-            <p>Buy a pass, use it, and nothing renews unless you buy another.</p>
-          </article>
+          <!-- billing-slot -->
         </div>
         <div class="cta-band">
           <div>
@@ -155,7 +177,7 @@
             <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
             <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
           </a>
-          <p class="footer-desc">The location app is a Mac app in development for developers and QA teams who need to check how an app behaves in another place.</p>
+          <p class="footer-desc">A Mac app for developers and QA teams: set or reset a test location on an iPhone, iPad or Simulator.</p>
         </div>
         <div>
           <h2 class="footer-heading">On this page</h2>
@@ -167,8 +189,10 @@
           </ul>
         </div>
         <div>
-          <h2 class="footer-heading">Contact</h2>
+          <h2 class="footer-heading">Site</h2>
           <ul class="footer-links single-col">
+            <li><a href="/privacy">Privacy policy</a></li>
+            <li><a href="/terms">Terms of use</a></li>
             <li><a href="/contact">Contact</a></li>
           </ul>
         </div>
@@ -179,6 +203,6 @@
     </div>
   </footer>
   <script src="/js/theme.js"></script>
-  <script src="/js/pages.js"></script>
+  <script src="/js/header.js"></script>
 </body>
 </html>

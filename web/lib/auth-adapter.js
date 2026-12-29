@@ -47,8 +47,9 @@ function createAuthAdapter(options = {}) {
     };
   }
 
-  async function signUp({ email, password }) {
-    const { response, data } = await request('/auth/v1/signup', {
+  async function signUp({ email, password, redirectTo }) {
+    const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+    const { response, data } = await request(`/auth/v1/signup${query}`, {
       method: 'POST',
       body: { email, password },
     });
@@ -143,10 +144,17 @@ function createAuthAdapter(options = {}) {
   }
 
   async function verifyEmail({ tokenHash, type }) {
-    const query = new URLSearchParams({ token_hash: tokenHash, type: type || 'signup' });
-    const { response, data } = await request(`/auth/v1/verify?${query.toString()}`, { method: 'GET' });
+    const { response, data } = await request('/auth/v1/verify', {
+      method: 'POST',
+      body: { token_hash: tokenHash, type: type || 'signup' },
+    });
     if (!response.ok) return { ok: false, code: 'expired_link' };
-    return { ok: true, session: sessionFrom(data) };
+    const session = sessionFrom(data);
+    if (!session) return { ok: false, code: 'expired_link' };
+    if (!session.user && session.accessToken) {
+      session.user = await getUser(session.accessToken);
+    }
+    return { ok: true, session };
   }
 
   async function joinWaitlist(productSlug, extras = {}) {
@@ -162,9 +170,43 @@ function createAuthAdapter(options = {}) {
       return { ok: false, code: 'not_open' };
     }
     if (!response.ok) return { ok: false, code: 'waitlist_failed', detail: data };
-    if (data && data.status === 'already_on_list') return { ok: true, status: 'already_on_list' };
-    if (data && (data.status === 'added' || data.status === 'joined')) return { ok: true, status: 'added' };
-    return { ok: true, status: extras.alreadyJoined ? 'already_on_list' : 'added' };
+    if (data && (data.status === 'already_on_list' || data.already === true)) {
+      return { ok: true, status: 'already_on_list', already: true };
+    }
+    if (data && (data.status === 'added' || data.status === 'joined')) {
+      return { ok: true, status: 'added', already: false };
+    }
+    return { ok: true, status: 'added', already: false };
+  }
+
+  async function lookupWaitlist(productSlug, extras = {}) {
+    const product = typeof productSlug === 'string' ? productSlug : PRODUCT_SLUG;
+    const accessToken = extras.accessToken;
+    const userId = extras.userId;
+    const rpc = await request('/rest/v1/rpc/waitlist_status', {
+      method: 'POST',
+      token: accessToken,
+      extraHeaders: { Prefer: 'return=representation' },
+      body: { p_product: product },
+    });
+    if (rpc.response.ok && rpc.data) {
+      const onList = rpc.data.on_list === true || rpc.data.status === 'already_on_list' || rpc.data.status === 'added' || rpc.data === true;
+      return { ok: true, onList: Boolean(onList), source: 'rpc' };
+    }
+    if (userId) {
+      const query = new URLSearchParams({
+        select: 'user_id,product',
+        user_id: `eq.${userId}`,
+        product: `eq.${product}`,
+      });
+      const table = await request(`/rest/v1/waitlist?${query.toString()}`, {
+        token: accessToken,
+      });
+      if (table.response.ok && Array.isArray(table.data)) {
+        return { ok: true, onList: table.data.length > 0, source: 'table' };
+      }
+    }
+    return { ok: false, code: 'lookup_unavailable' };
   }
 
   async function deleteAccount({ accessToken, password, email }) {
@@ -198,15 +240,6 @@ function createAuthAdapter(options = {}) {
     return `${supabaseUrl}/functions/v1/delete-account`;
   }
 
-  const listeners = new Set();
-  function onAuthChange(cb) {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
-  }
-  function emitAuthChange(user) {
-    for (const cb of listeners) cb(user);
-  }
-
   return {
     configured,
     product: PRODUCT_SLUG,
@@ -219,9 +252,8 @@ function createAuthAdapter(options = {}) {
     resetPassword,
     verifyEmail,
     joinWaitlist,
+    lookupWaitlist,
     deleteAccount,
-    onAuthChange,
-    emitAuthChange,
   };
 }
 

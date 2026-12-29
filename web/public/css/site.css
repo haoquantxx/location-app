@@ -36,13 +36,78 @@
 .header-nav { flex: none; flex-wrap: nowrap; }
 .header-nav a { white-space: nowrap; }
 .header-inner,
-.auth-header-inner { min-width: 0; gap: 8px; }
-.header-actions { flex-shrink: 0; }
+.auth-header-inner { min-width: 0; gap: 8px; flex-wrap: nowrap; }
+.header-actions { flex-shrink: 0; flex-wrap: nowrap; }
+.header-auth { display: flex; align-items: center; gap: 8px; }
+.header-auth[hidden],
+.site-menu [hidden] { display: none !important; }
+.menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  flex: none;
+}
+.menu-toggle-bars,
+.menu-toggle-bars::before,
+.menu-toggle-bars::after {
+  display: block;
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  position: relative;
+}
+.menu-toggle-bars::before,
+.menu-toggle-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.menu-toggle-bars::before { top: -5px; }
+.menu-toggle-bars::after { top: 5px; }
+.site-menu {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+.site-menu a,
+.site-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 4px;
+  color: var(--ink);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+.field-check { gap: 8px; }
+.check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.check-label input { width: 18px; height: 18px; }
 @media (max-width: 1100px) {
   .header-nav { display: none; }
+  .menu-toggle { display: inline-flex; }
+  .site-menu:not([hidden]) { display: flex; }
+}
+@media (max-width: 768px) {
+  .header-auth { display: none; }
+  .header-cta { display: none; }
 }
 @media (max-width: 540px) {
   .brand-lockup-img { height: 22px; max-width: 124px; }
   .header-actions .btn { padding: 8px 10px; font-size: 13px; }
-  .header-actions .btn-primary { display: inline-flex; }
 }

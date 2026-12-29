@@ -20,6 +20,38 @@ function listen(server) {
   });
 }
 
+function cookieHeader(res) {
+  const raw = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  return raw.map((part) => part.split(';')[0]).join('; ');
+}
+
+function csrfFrom(html) {
+  const match = String(html).match(/name="csrf-token" content="([^"]+)"/);
+  return match ? match[1] : '';
+}
+
+async function bootSession(port, pathName = '/') {
+  const res = await fetch(`http://127.0.0.1:${port}${pathName}`);
+  const html = await res.text();
+  return {
+    res,
+    html,
+    cookie: cookieHeader(res),
+    csrf: csrfFrom(html),
+    origin: `http://127.0.0.1:${port}`,
+  };
+}
+
+function secureHeaders(session, extra = {}) {
+  return {
+    'Content-Type': 'application/json',
+    Origin: session.origin,
+    Cookie: extra.Cookie || session.cookie,
+    'X-CSRF-Token': extra.csrf === undefined ? session.csrf : extra.csrf,
+    ...extra.headers,
+  };
+}
+
 describe('pages render', () => {
   let server;
   let port;
@@ -33,7 +65,7 @@ describe('pages render', () => {
 
   after(() => server.close());
 
-  for (const route of ['/', '/signin', '/signup', '/privacy', '/terms', '/forgot-password', '/waitlist/confirmed', '/account']) {
+  for (const route of ['/', '/signin', '/signup', '/privacy', '/terms', '/contact', '/forgot-password']) {
     it(`GET ${route} renders`, async () => {
       const res = await fetch(`http://127.0.0.1:${port}${route}`);
       assert.equal(res.status, 200);
@@ -42,23 +74,47 @@ describe('pages render', () => {
       assert.doesNotMatch(html, /GeoTeleport/i);
       assert.doesNotMatch(html, /\[PLACEHOLDER\]|\[CONFIRM\]/);
       assert.doesNotMatch(html, /\$\d/);
+      assert.match(html, /name="csrf-token"/);
+      assert.match(html, /data-menu-button/);
+      assert.match(html, /aria-controls="site-menu"/);
     });
   }
 
-  it('home page uses waitlist CTA query and final hero copy', async () => {
+  it('home page uses waitlist CTA, short hero, FAQ, and legal footer links', async () => {
     const html = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
     assert.match(html, /Join the waitlist/);
     assert.match(html, /\/signup\?product=location-app&(?:amp;)?intent=waitlist/);
-    assert.match(html, /Set a test location on your iPhone, iPad or Simulator from your Mac/);
-    assert.doesNotMatch(html, /href="\/privacy"/);
-    assert.doesNotMatch(html, /href="\/terms"/);
+    assert.match(html, /A Mac app for developers and QA teams: set or reset a test location on an iPhone, iPad or Simulator\./);
+    assert.match(html, /Not yet\. You can join the waitlist now\./);
+    assert.match(html, /href="\/privacy"/);
+    assert.match(html, /href="\/terms"/);
+    assert.match(html, /href="\/contact"/);
+    assert.doesNotMatch(html, /we'll email you/i);
+    assert.doesNotMatch(html, /Upgrade|Plan: Free|Plan: Pro|pricing/i);
+    assert.doesNotMatch(html, /Session passes/);
   });
 
-  it('sign-in header offers Create account instead of Sign in', async () => {
-    const html = await fetch(`http://127.0.0.1:${port}/signin`).then((r) => r.text());
-    const header = html.split('</header>')[0];
-    assert.match(header, /Create account/);
-    assert.doesNotMatch(header, />Sign in</);
+  it('guest headers show Sign in and Create account, never Sign out', async () => {
+    for (const route of ['/', '/privacy', '/terms', '/contact', '/signin', '/signup']) {
+      const html = await fetch(`http://127.0.0.1:${port}${route}`).then((r) => r.text());
+      const header = html.split('</header>')[0];
+      assert.match(header, /Sign in/);
+      assert.match(header, /Create account/);
+      const guest = header.split('data-auth-user')[0];
+      assert.doesNotMatch(guest, /Sign out/);
+    }
+  });
+
+  it('sign-up requires the 16+ checkbox and posts to this server', async () => {
+    const html = await fetch(`http://127.0.0.1:${port}/signup`).then((r) => r.text());
+    assert.match(html, /I'm 16 or older/);
+    assert.match(html, /action="\/signup"/);
+    assert.match(html, /Sign-up is 16\+/);
+    assert.match(html, /href="\/terms"/);
+    assert.match(html, /href="\/privacy"/);
+    const js = await fetch(`http://127.0.0.1:${port}/js/auth.js`).then((r) => r.text());
+    assert.match(js, /\/signup/);
+    assert.doesNotMatch(js, /supabase\.co|\/auth\/v1\/signup/);
   });
 
   it('privacy and terms say they are being finalised', async () => {
@@ -68,13 +124,38 @@ describe('pages render', () => {
     assert.match(terms, /being finalised/);
   });
 
-  it('POST /waitlist requires a session and does not take an email field', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/waitlist`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product: 'location-app' }),
-    });
-    assert.equal(res.status, 503);
+  it('redirects guests away from account, waitlist, and confirmed pages', async () => {
+    for (const route of ['/account', '/waitlist', '/waitlist/confirmed?state=already']) {
+      const res = await fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'manual' });
+      assert.equal(res.status, 302);
+      assert.match(res.headers.get('location'), /^\/signin/);
+    }
+  });
+
+  it('GET /app sends guests home', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/app`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/');
+    const nested = await fetch(`http://127.0.0.1:${port}/app/settings`, { redirect: 'manual' });
+    assert.equal(nested.status, 302);
+    assert.equal(nested.headers.get('location'), '/');
+  });
+
+  it('does not serve billing files or billing APIs when billing is off', async () => {
+    const billingCss = await fetch(`http://127.0.0.1:${port}/css/billing.css`);
+    const billingJs = await fetch(`http://127.0.0.1:${port}/js/billing.js`);
+    const status = await fetch(`http://127.0.0.1:${port}/api/billing/status`);
+    const checkout = await fetch(`http://127.0.0.1:${port}/api/billing/checkout`, { method: 'POST' });
+    assert.equal(billingCss.status, 404);
+    assert.equal(billingJs.status, 404);
+    assert.equal(status.status, 404);
+    assert.equal(checkout.status, 404);
+    const home = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
+    const pagesJs = await fetch(`http://127.0.0.1:${port}/js/pages.js`).then((r) => r.text());
+    const siteCss = await fetch(`http://127.0.0.1:${port}/css/site.css`).then((r) => r.text());
+    for (const text of [home, pagesJs, siteCss]) {
+      assert.doesNotMatch(text, /Upgrade Pro|Plan: Free|Plan: Pro|\/api\/billing/);
+    }
   });
 });
 
@@ -135,6 +216,28 @@ describe('auth adapter with mocked Supabase', () => {
     assert.equal(rpcBody.p_email, undefined);
   });
 
+  it('verifies email with POST token_hash', async () => {
+    let verifyBody;
+    const adapter = createAuthAdapter({
+      supabaseUrl: 'https://example.supabase.co',
+      anonKey: 'anon-test-key',
+      fetchImpl: async (url, options) => {
+        assert.match(String(url), /\/auth\/v1\/verify$/);
+        assert.equal(options.method, 'POST');
+        verifyBody = JSON.parse(options.body);
+        return jsonResponse(200, {
+          access_token: 'access-v',
+          refresh_token: 'refresh-v',
+          expires_in: 3600,
+          user: { id: 'user-v', email: 'qa@example.com' },
+        });
+      },
+    });
+    const result = await adapter.verifyEmail({ tokenHash: 'hash-1', type: 'signup' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(verifyBody, { token_hash: 'hash-1', type: 'signup' });
+  });
+
   it('reports waitlist not open when the RPC is missing', async () => {
     const adapter = createAuthAdapter({
       supabaseUrl: 'https://example.supabase.co',
@@ -145,39 +248,102 @@ describe('auth adapter with mocked Supabase', () => {
     assert.equal(result.ok, false);
     assert.equal(result.code, 'not_open');
   });
-
-  it('reports account deletion unavailable when the back end is missing', async () => {
-    const adapter = createAuthAdapter({
-      supabaseUrl: 'https://example.supabase.co',
-      anonKey: 'anon-test-key',
-      fetchImpl: async () => jsonResponse(404, { error: 'missing' }),
-    });
-    const result = await adapter.deleteAccount({ accessToken: 'access-1' });
-    assert.equal(result.ok, false);
-    assert.equal(result.code, 'not_available');
-  });
 });
 
-describe('waitlist and account routes', () => {
+describe('waitlist, signup, confirm, and account routes', () => {
   let server;
   let port;
   let rpcCalls;
+  let signupCalls;
+  let deleteCalls;
+  let verifyCalls;
+  let users;
 
   before(async () => {
     rpcCalls = [];
+    signupCalls = [];
+    deleteCalls = [];
+    verifyCalls = [];
+    users = {
+      'access-1': { id: 'user-1', email: 'one@example.com' },
+      'access-2': { id: 'user-2', email: 'two@example.com' },
+    };
     const adapter = createAuthAdapter({
       supabaseUrl: 'https://example.supabase.co',
       anonKey: 'anon-test-key',
       fetchImpl: async (url, options) => {
-        if (String(url).includes('/auth/v1/user')) {
-          return jsonResponse(200, { id: 'user-1', email: 'qa@example.com' });
+        const href = String(url);
+        if (href.includes('/auth/v1/user') && (!options || options.method === 'GET' || !options.method)) {
+          const token = String(options.headers.Authorization || '').replace('Bearer ', '');
+          const user = users[token];
+          return user ? jsonResponse(200, user) : jsonResponse(401, { error: 'invalid' });
         }
-        if (String(url).includes('/rest/v1/rpc/join_waitlist')) {
+        if (href.includes('/auth/v1/signup')) {
+          signupCalls.push(JSON.parse(options.body));
+          return jsonResponse(200, {
+            access_token: 'access-1',
+            refresh_token: 'refresh-1',
+            expires_in: 3600,
+            user: { id: 'user-1', email: 'one@example.com', identities: [{ id: 'id-1' }] },
+          });
+        }
+        if (href.includes('/auth/v1/token?grant_type=password')) {
+          const body = JSON.parse(options.body);
+          if (body.email === 'two@example.com') {
+            return jsonResponse(200, {
+              access_token: 'access-2',
+              refresh_token: 'refresh-2',
+              expires_in: 3600,
+              user: users['access-2'],
+            });
+          }
+          return jsonResponse(200, {
+            access_token: 'access-1',
+            refresh_token: 'refresh-1',
+            expires_in: 3600,
+            user: users['access-1'],
+          });
+        }
+        if (href.includes('/auth/v1/verify')) {
+          verifyCalls.push(JSON.parse(options.body));
+          const body = JSON.parse(options.body);
+          if (body.token_hash === 'good-signup') {
+            return jsonResponse(200, {
+              access_token: 'access-1',
+              refresh_token: 'refresh-1',
+              expires_in: 3600,
+              user: users['access-1'],
+            });
+          }
+          if (body.token_hash === 'good-recovery') {
+            return jsonResponse(200, {
+              access_token: 'access-1',
+              refresh_token: 'refresh-1',
+              expires_in: 3600,
+              user: users['access-1'],
+            });
+          }
+          return jsonResponse(400, { error: 'invalid' });
+        }
+        if (href.includes('/auth/v1/user') && options.method === 'PUT') {
+          return jsonResponse(200, users['access-1']);
+        }
+        if (href.includes('/rest/v1/rpc/join_waitlist')) {
           rpcCalls.push(JSON.parse(options.body));
-          return jsonResponse(200, { status: rpcCalls.length > 1 ? 'already_on_list' : 'added' });
+          const token = String(options.headers.Authorization || '').replace('Bearer ', '');
+          const count = rpcCalls.filter((call) => call.token === token).length;
+          rpcCalls[rpcCalls.length - 1].token = token;
+          return jsonResponse(200, { status: count > 1 ? 'already_on_list' : 'added' });
         }
-        if (String(url).includes('/functions/v1/delete-account')) {
-          return jsonResponse(404, { error: 'missing' });
+        if (href.includes('/rest/v1/rpc/waitlist_status') || href.includes('/rest/v1/waitlist')) {
+          return jsonResponse(404, { code: 'PGRST202' });
+        }
+        if (href.includes('/functions/v1/delete-account')) {
+          deleteCalls.push(href);
+          return jsonResponse(200, { ok: true });
+        }
+        if (href.includes('/auth/v1/logout')) {
+          return jsonResponse(200, {});
         }
         return jsonResponse(401, { error: 'invalid' });
       },
@@ -188,39 +354,275 @@ describe('waitlist and account routes', () => {
 
   after(() => server.close());
 
-  it('redirects signed-out /app visitors to sign-in', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/app`, { redirect: 'manual' });
-    assert.equal(res.status, 302);
-    assert.match(res.headers.get('location'), /^\/signin/);
+  it('rejects POST /signup without the age checkbox and never calls Supabase', async () => {
+    const session = await bootSession(port, '/signup');
+    const before = signupCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+      method: 'POST',
+      headers: secureHeaders(session),
+      body: JSON.stringify({ email: 'one@example.com', password: 'correct-horse1', intent: 'waitlist' }),
+    });
+    assert.equal(res.status, 400);
+    const data = await res.json();
+    assert.equal(data.code, 'age_required');
+    assert.equal(signupCalls.length, before);
   });
 
-  it('POST /waitlist calls join_waitlist as the signed-in user', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/waitlist`, {
+  it('POST /signup with age, Origin, and CSRF reaches Supabase', async () => {
+    const session = await bootSession(port, '/signup');
+    const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+      method: 'POST',
+      headers: secureHeaders(session),
+      body: JSON.stringify({
+        email: 'one@example.com',
+        password: 'correct-horse1',
+        age16: true,
+        intent: 'waitlist',
+      }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(signupCalls.length > 0, true);
+  });
+
+  it('cross-origin POST /account/delete is 403 and never reaches the backend', async () => {
+    const session = await bootSession(port, '/signin');
+    const before = deleteCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/account/delete`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: 'la_at=access-1',
+        Origin: 'https://evil.example',
+        Cookie: `${session.cookie}; la_at=access-1`,
+        'X-CSRF-Token': session.csrf,
       },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(deleteCalls.length, before);
+  });
+
+  it('missing CSRF on POST /account/delete is 403 and never reaches the backend', async () => {
+    const session = await bootSession(port, '/signin');
+    const before = deleteCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/account/delete`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: session.origin,
+        Cookie: `${session.cookie}; la_at=access-1`,
+      },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(deleteCalls.length, before);
+  });
+
+  it('wrong CSRF on POST /account/delete is 403 and never reaches the backend', async () => {
+    const session = await bootSession(port, '/signin');
+    const before = deleteCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/account/delete`, {
+      method: 'POST',
+      headers: secureHeaders(session, {
+        Cookie: `${session.cookie}; la_at=access-1`,
+        csrf: '0'.repeat(64),
+      }),
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    assert.equal(res.status, 403);
+    assert.equal(deleteCalls.length, before);
+  });
+
+  it('a valid POST /account/delete reaches the mocked backend', async () => {
+    const session = await bootSession(port, '/signin');
+    const before = deleteCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/account/delete`, {
+      method: 'POST',
+      headers: secureHeaders(session, { Cookie: `${session.cookie}; la_at=access-1` }),
+      body: JSON.stringify({ confirm: ' DELETE ' }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(deleteCalls.length, before + 1);
+  });
+
+  it('POST /waitlist calls join_waitlist as the signed-in user', async () => {
+    const session = await bootSession(port, '/signin');
+    const res = await fetch(`http://127.0.0.1:${port}/waitlist`, {
+      method: 'POST',
+      headers: secureHeaders(session, { Cookie: `${session.cookie}; la_at=access-1` }),
       body: JSON.stringify({ product: 'location-app' }),
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.ok, true);
-    assert.deepEqual(rpcCalls[0], { p_product: 'location-app' });
+    assert.equal(data.already, false);
+    assert.equal(data.status, 'added');
+    assert.deepEqual(rpcCalls[0].p_product, 'location-app');
+    const setCookie = String(res.headers.getSetCookie ? res.headers.getSetCookie() : res.headers.get('set-cookie') || '');
+    assert.doesNotMatch(setCookie, /la_wl=/);
   });
 
-  it('POST /account/delete shows an honest error when the back end is missing', async () => {
-    const res = await fetch(`http://127.0.0.1:${port}/account/delete`, {
+  it('a duplicate join returns the same shape with already:true', async () => {
+    const session = await bootSession(port, '/signin');
+    const res = await fetch(`http://127.0.0.1:${port}/waitlist`, {
+      method: 'POST',
+      headers: secureHeaders(session, { Cookie: `${session.cookie}; la_at=access-1` }),
+      body: JSON.stringify({ product: 'location-app' }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.already, true);
+    assert.equal(data.status, 'already_on_list');
+    assert.equal(data.onList, true);
+  });
+
+  it('a second account never inherits already-on-the-list from the first', async () => {
+    const session = await bootSession(port, '/signin');
+    const first = await fetch(`http://127.0.0.1:${port}/api/waitlist`, {
+      headers: { Cookie: `${session.cookie}; la_at=access-1` },
+    }).then((r) => r.json());
+    assert.equal(first.onList, true);
+
+    const secondJoin = await fetch(`http://127.0.0.1:${port}/waitlist`, {
+      method: 'POST',
+      headers: secureHeaders(session, { Cookie: `${session.cookie}; la_at=access-2; la_wl=location-app` }),
+      body: JSON.stringify({ product: 'location-app' }),
+    });
+    assert.equal(secondJoin.status, 200);
+    const joined = await secondJoin.json();
+    assert.equal(joined.already, false);
+    assert.equal(joined.status, 'added');
+
+    const confirmed = await fetch(`http://127.0.0.1:${port}/waitlist/confirmed?state=already`, {
+      headers: { Cookie: `${session.cookie}; la_at=access-2; la_wl=location-app` },
+    });
+    assert.equal(confirmed.status, 200);
+    const html = await confirmed.text();
+    assert.match(html, /data-server-state="new"/);
+    assert.doesNotMatch(html, /data-server-state="already"/);
+  });
+
+  it('confirmed page ignores ?state= and uses the server state', async () => {
+    const session = await bootSession(port, '/signin');
+    const res = await fetch(`http://127.0.0.1:${port}/waitlist/confirmed?state=new`, {
+      headers: { Cookie: `${session.cookie}; la_at=access-1` },
+    });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /data-server-state="already"/);
+    assert.match(html, /You're on the list for the location app\./);
+    assert.doesNotMatch(html, /we'll email you/i);
+  });
+
+  it('sign-in does not join the waitlist by itself', async () => {
+    const session = await bootSession(port, '/signin');
+    const before = rpcCalls.length;
+    const res = await fetch(`http://127.0.0.1:${port}/api/auth/signin`, {
+      method: 'POST',
+      headers: secureHeaders(session),
+      body: JSON.stringify({ email: 'two@example.com', password: 'correct-horse1' }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(rpcCalls.length, before);
+    const joinPage = await fetch(`http://127.0.0.1:${port}/waitlist`, {
+      headers: { Cookie: `${session.cookie}; la_at=access-2` },
+    });
+    const html = await joinPage.text();
+    assert.match(html, /Join the waitlist/);
+    assert.match(html, /data-join-waitlist/);
+  });
+
+  it('rate-limits POST /waitlist after 5 tries', async () => {
+    const isolated = createServer({
+      adapter: createAuthAdapter({
+        supabaseUrl: 'https://example.supabase.co',
+        anonKey: 'anon-test-key',
+        fetchImpl: async (url, options) => {
+          if (String(url).includes('/auth/v1/user')) {
+            return jsonResponse(200, { id: 'user-rate', email: 'rate@example.com' });
+          }
+          if (String(url).includes('/rest/v1/rpc/join_waitlist')) {
+            return jsonResponse(200, { status: 'added' });
+          }
+          if (String(url).includes('/rest/v1/rpc/waitlist_status') || String(url).includes('/rest/v1/waitlist')) {
+            return jsonResponse(404, { code: 'PGRST202' });
+          }
+          return jsonResponse(401, { error: 'invalid' });
+        },
+      }),
+    });
+    const ratePort = await listen(isolated);
+    try {
+      const session = await bootSession(ratePort, '/signin');
+      let last;
+      for (let i = 0; i < 6; i += 1) {
+        last = await fetch(`http://127.0.0.1:${ratePort}/waitlist`, {
+          method: 'POST',
+          headers: secureHeaders(session, { Cookie: `${session.cookie}; la_at=access-rate` }),
+          body: JSON.stringify({ product: 'location-app' }),
+        });
+      }
+      assert.equal(last.status, 429);
+      const data = await last.json();
+      assert.match(data.message, /Too many waitlist requests/);
+    } finally {
+      isolated.close();
+    }
+  });
+
+  it('/auth/confirm shows success only after Supabase verify succeeds', async () => {
+    const bad = await fetch(`http://127.0.0.1:${port}/auth/confirm?token_hash=bad&type=signup`);
+    assert.equal(bad.status, 400);
+    const badHtml = await bad.text();
+    assert.match(badHtml, /This link did not work|invalid or has expired/);
+    assert.doesNotMatch(badHtml, /data-confirm-ok/);
+    assert.doesNotMatch(badHtml, /Email confirmed/);
+
+    const good = await fetch(`http://127.0.0.1:${port}/auth/confirm?token_hash=good-signup&type=signup`);
+    assert.equal(good.status, 200);
+    const goodHtml = await good.text();
+    assert.match(goodHtml, /Email confirmed/);
+    assert.equal(verifyCalls.some((call) => call.token_hash === 'good-signup' && call.type === 'signup'), true);
+  });
+
+  it('recovery confirm sets a session so reset works with no prior login', async () => {
+    const confirm = await fetch(`http://127.0.0.1:${port}/auth/confirm?token_hash=good-recovery&type=recovery`, {
+      redirect: 'manual',
+    });
+    assert.equal(confirm.status, 302);
+    assert.equal(confirm.headers.get('location'), '/reset-password');
+    const cookies = cookieHeader(confirm);
+    assert.match(cookies, /la_at=/);
+
+    const resetPage = await fetch(`http://127.0.0.1:${port}/reset-password`, {
+      headers: { Cookie: cookies },
+    });
+    const resetHtml = await resetPage.text();
+    const resetCookies = [cookies, cookieHeader(resetPage)].filter(Boolean).join('; ');
+    const reset = await fetch(`http://127.0.0.1:${port}/api/auth/reset`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: 'la_at=access-1',
+        Origin: `http://127.0.0.1:${port}`,
+        Cookie: resetCookies,
+        'X-CSRF-Token': csrfFrom(resetHtml),
       },
-      body: JSON.stringify({ confirm: 'DELETE' }),
+      body: JSON.stringify({ password: 'new-password1' }),
     });
-    assert.equal(res.status, 503);
-    const data = await res.json();
-    assert.equal(data.ok, false);
-    assert.match(data.message, /not available yet/);
+    assert.equal(reset.status, 200);
+  });
+
+  it('redirects signed-in /app visitors to waitlist confirmed', async () => {
+    const session = await bootSession(port, '/signin');
+    const res = await fetch(`http://127.0.0.1:${port}/app`, {
+      redirect: 'manual',
+      headers: { Cookie: `${session.cookie}; la_at=access-1` },
+    });
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /^\/waitlist\/confirmed/);
   });
 });
