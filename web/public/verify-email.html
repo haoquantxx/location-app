@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-product="location-app" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify email · location app</title>
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/shared.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="auth-header">
+    <div class="container auth-header-inner">
+      <a class="brand-lockup" href="/" aria-label="location app home">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
+        <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+        <a class="btn btn-ghost" href="/"><span>Back to home</span></a>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="auth-main" data-auth-page="verify-email">
+    <section class="auth-card" aria-labelledby="verify-title">
+      <div data-verify-ok>
+        <h1 id="verify-title" class="auth-title">You're on the list</h1>
+        <p class="auth-sub">You're on the list. We'll email you when the location app opens.</p>
+      </div>
+      <div data-verify-expired hidden>
+        <h1 class="auth-title">This link has expired</h1>
+        <p class="auth-sub">Request a new link from the sign-up page.</p>
+        <a class="btn btn-primary btn-full" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+      </div>
+    </section>
+  </main>
+  <script src="/js/theme.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/pages.js"></script>
+</body>
+</html>

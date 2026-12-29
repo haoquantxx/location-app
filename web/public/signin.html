@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-product="location-app" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · location app</title>
+  <meta name="description" content="A Mac tool in development for developers and QA. Set a simulated test location on a connected iPhone, iPad or Simulator. Join the waitlist.">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/shared.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip-link" href="#main">Skip to form</a>
+  <header class="auth-header">
+    <div class="container auth-header-inner">
+      <a class="brand-lockup" href="/" aria-label="location app home">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
+        <a class="btn btn-ghost" href="/signup?product=location-app&intent=waitlist"><span>Create account</span></a>
+        <a class="btn btn-ghost" href="/"><span>Back to home</span></a>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="auth-main" data-auth-page="signin">
+    <section class="auth-card" aria-labelledby="signin-title">
+      <h1 id="signin-title" class="auth-title">Sign in</h1>
+      <p class="auth-sub">Already have an account? Sign in</p>
+      <div class="alert alert-error" data-form-alert role="alert" hidden></div>
+      <form class="form-stack" novalidate>
+        <div class="field">
+          <label for="signin-email">Email</label>
+          <input id="signin-email" class="input" type="email" name="email" autocomplete="email" inputmode="email" required aria-describedby="signin-email-err">
+          <p id="signin-email-err" class="field-error" data-error-email role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <div class="field-label-row">
+            <label for="signin-pw">Password</label>
+            <a class="field-link" href="/forgot-password">Forgot password?</a>
+          </div>
+          <div class="input-wrap">
+            <input id="signin-pw" class="input input-has-toggle" type="password" name="password" data-field="password" autocomplete="current-password" required aria-describedby="signin-pw-err">
+            <button class="pw-toggle" type="button" data-pw-toggle="signin-pw" aria-pressed="false"><span>Show</span></button>
+          </div>
+          <p id="signin-pw-err" class="field-error" data-error-password role="alert" hidden></p>
+        </div>
+        <button class="btn btn-primary btn-full" type="submit"><span>Sign in</span></button>
+      </form>
+      <div class="oauth-slot" data-oauth-slot></div>
+      <div class="auth-footer-note">
+        <a href="/signup?product=location-app&intent=waitlist">Create a free account</a>
+      </div>
+    </section>
+  </main>
+  <script src="/js/theme.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/pages.js"></script>
+</body>
+</html>
