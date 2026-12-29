@@ -84,14 +84,49 @@ describe('pages render', () => {
     const html = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
     assert.match(html, /Join the waitlist/);
     assert.match(html, /\/signup\?product=location-app&(?:amp;)?intent=waitlist/);
-    assert.match(html, /A Mac app for developers and QA teams: set or reset a test location on an iPhone, iPad or Simulator\./);
+    assert.match(html, /Set a test location from your Mac\./);
+    assert.match(html, /A Mac app for developers and QA teams: you'll be able to set or reset a test location on an iPhone, iPad or Simulator\./);
+    assert.match(html, /You'll set a simulated test location on a connected iPhone, iPad or Simulator/);
+    assert.match(html, /It will find connected devices and Simulators/);
+    assert.match(html, /Will find paired iPhones and iPads and available Simulators from your Mac\./);
+    assert.match(html, /The location app will save favourite places and recent locations, and will be able to export GPX waypoints\./);
     assert.match(html, /Not yet\. You can join the waitlist now\./);
+    assert.match(html, /Simulated location · testing/);
+    assert.match(html, /Sample session/);
     assert.match(html, /href="\/privacy"/);
     assert.match(html, /href="\/terms"/);
     assert.match(html, /href="\/contact"/);
     assert.doesNotMatch(html, /we'll email you/i);
     assert.doesNotMatch(html, /Upgrade|Plan: Free|Plan: Pro|pricing/i);
     assert.doesNotMatch(html, /Session passes/);
+    assert.doesNotMatch(html, /Saved places stay on your Mac|Where is my data stored/);
+    assert.doesNotMatch(html, /GeoTeleport|somewhere new/i);
+  });
+
+  it('GET / and static routes never return GeoTeleport', async () => {
+    const routes = [
+      '/',
+      '/signin',
+      '/signup',
+      '/privacy',
+      '/terms',
+      '/contact',
+      '/css/site.css',
+      '/css/shared.css',
+      '/js/header.js',
+      '/js/pages.js',
+      '/js/auth.js',
+      '/copy.json',
+      '/index.html',
+      '/js/landing.js',
+      '/dashboard.html',
+    ];
+    for (const route of routes) {
+      const res = await fetch(`http://127.0.0.1:${port}${route}`);
+      const text = await res.text();
+      assert.doesNotMatch(text, /GeoTeleport/i, route);
+      assert.doesNotMatch(text, /somewhere new/i, route);
+    }
   });
 
   it('guest headers show Sign in and Create account, never Sign out', async () => {
@@ -139,6 +174,84 @@ describe('pages render', () => {
     const nested = await fetch(`http://127.0.0.1:${port}/app/settings`, { redirect: 'manual' });
     assert.equal(nested.status, 302);
     assert.equal(nested.headers.get('location'), '/');
+  });
+
+  it('keeps the header and page within the viewport at 360, 390, 768 and 1440', async () => {
+    const { spawn } = require('node:child_process');
+    const chrome = ['google-chrome', 'google-chrome-stable', 'chromium'].find((bin) => {
+      try { require('node:fs').accessSync(`/usr/bin/${bin}`); return true; } catch { return false; }
+    }) || 'google-chrome';
+    const portDebug = 9223;
+    const child = spawn(chrome, [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      `--remote-debugging-port=${portDebug}`,
+      '--user-data-dir=/tmp/chrome-layout-test',
+      'about:blank',
+    ], { stdio: 'ignore' });
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    try {
+      let version;
+      for (let i = 0; i < 30; i += 1) {
+        try {
+          version = await fetch(`http://127.0.0.1:${portDebug}/json/version`).then((r) => r.json());
+          break;
+        } catch {
+          await wait(100);
+        }
+      }
+      assert.ok(version && version.webSocketDebuggerUrl, 'Chrome debugging port did not start');
+      const pages = await fetch(`http://127.0.0.1:${portDebug}/json/list`).then((r) => r.json());
+      const target = pages.find((page) => page.type === 'page') || pages[0];
+      const ws = new WebSocket(target.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => {
+        ws.addEventListener('open', resolve);
+        ws.addEventListener('error', reject);
+      });
+      let nextId = 0;
+      const pending = new Map();
+      ws.addEventListener('message', (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.id && pending.has(msg.id)) {
+          pending.get(msg.id)(msg);
+          pending.delete(msg.id);
+        }
+      });
+      const send = (method, params = {}) => new Promise((resolve) => {
+        const id = ++nextId;
+        pending.set(id, resolve);
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+      await send('Page.enable');
+      await send('Runtime.enable');
+      for (const width of [360, 390, 768, 1440]) {
+        await send('Emulation.setDeviceMetricsOverride', {
+          width,
+          height: width === 1440 ? 900 : 844,
+          deviceScaleFactor: 1,
+          mobile: width < 800,
+        });
+        await send('Page.navigate', { url: `http://127.0.0.1:${port}/` });
+        await wait(400);
+        const result = await send('Runtime.evaluate', {
+          expression: `({
+            page: document.documentElement.scrollWidth,
+            header: document.querySelector('.site-header').scrollWidth,
+            client: document.documentElement.clientWidth
+          })`,
+          returnByValue: true,
+        });
+        const metrics = result.result.result.value;
+        assert.ok(metrics.page <= metrics.client, `page scrollWidth ${metrics.page} > ${metrics.client} at ${width}`);
+        if (width === 390) {
+          assert.ok(metrics.header <= 390, `header scrollWidth ${metrics.header} > 390`);
+        }
+      }
+      ws.close();
+    } finally {
+      child.kill('SIGKILL');
+    }
   });
 
   it('does not serve billing files or billing APIs when billing is off', async () => {
