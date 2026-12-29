@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-product="location-app" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create a free account · location app</title>
+  <meta name="description" content="A Mac tool in development for developers and QA. You'll set a simulated test location on a connected iPhone, iPad or Simulator. Join the waitlist.">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/shared.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip-link" href="#main">Skip to form</a>
+  <header class="auth-header">
+    <div class="container auth-header-inner">
+      <a class="brand-lockup" href="/" aria-label="location app home">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
+        <div class="header-auth" data-auth-guest>
+          <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+          <a class="btn btn-ghost" href="/signup?product=location-app&intent=waitlist"><span>Create account</span></a>
+        </div>
+        <div class="header-auth" data-auth-user hidden>
+          <a class="btn btn-ghost" href="/account"><span>Account</span></a>
+          <button class="btn btn-ghost" type="button" data-sign-out><span>Sign out</span></button>
+        </div>
+        <button class="menu-toggle" type="button" data-menu-button aria-expanded="false" aria-controls="site-menu" aria-label="Open menu">
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+    <nav id="site-menu" class="site-menu" hidden>
+      <a href="/">Back to home</a>
+      <div data-auth-guest>
+        <a href="/signin?product=location-app&intent=waitlist">Sign in</a>
+        <a href="/signup?product=location-app&intent=waitlist">Create account</a>
+      </div>
+      <div data-auth-user hidden>
+        <a href="/account">Account</a>
+        <button type="button" data-sign-out>Sign out</button>
+      </div>
+    </nav>
+  </header>
+  <main id="main" class="auth-main" data-auth-page="signup">
+    <section class="auth-card" aria-labelledby="signup-title">
+      <h1 id="signup-title" class="auth-title">Create a free account</h1>
+      <p class="auth-sub">Creating an account adds you to the location app waitlist.</p>
+      <div class="alert alert-error" data-form-alert role="alert" hidden></div>
+      <form class="form-stack" method="post" action="/signup" novalidate>
+        <div class="field">
+          <label for="signup-email">Email</label>
+          <input id="signup-email" class="input" type="email" name="email" autocomplete="email" inputmode="email" required aria-describedby="signup-email-err">
+          <p id="signup-email-err" class="field-error" data-error-email role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="signup-pw">Password</label>
+          <div class="input-wrap">
+            <input id="signup-pw" class="input input-has-toggle" type="password" name="password" data-field="password" data-live-pw autocomplete="new-password" required aria-describedby="signup-pw-err signup-pw-rules">
+            <button class="pw-toggle" type="button" data-pw-toggle="signup-pw" aria-pressed="false"><span>Show</span></button>
+          </div>
+          <p id="signup-pw-err" class="field-error" data-error-password role="alert" hidden></p>
+          <ul id="signup-pw-rules" class="pw-rules" aria-live="polite">
+            <li data-pw-rule="len"><span class="mono" data-rule-icon>•</span><span>At least 10 characters</span></li>
+            <li data-pw-rule="letter"><span class="mono" data-rule-icon>•</span><span>At least one letter</span></li>
+            <li data-pw-rule="num"><span class="mono" data-rule-icon>•</span><span>At least one number</span></li>
+          </ul>
+        </div>
+        <div class="field field-check">
+          <label class="check-label" for="signup-age">
+            <input id="signup-age" type="checkbox" name="age16" value="true" required>
+            <span>I'm 16 or older</span>
+          </label>
+          <p id="signup-age-err" class="field-error" data-error-age role="alert" hidden></p>
+        </div>
+        <button class="btn btn-primary btn-full" type="submit"><span>Create a free account</span></button>
+        <p class="fine-print">Sign-up is 16+. For development and testing. By creating an account you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+      </form>
+      <div class="oauth-slot" data-oauth-slot></div>
+      <div class="auth-footer-note">
+        Already have an account? <a href="/signin?product=location-app&intent=waitlist">Sign in</a>
+      </div>
+    </section>
+  </main>
+  <script src="/js/theme.js"></script>
+  <script src="/js/header.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/pages.js"></script>
+</body>
+</html>

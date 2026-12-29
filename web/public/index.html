@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" data-product="location-app" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Location app: test iPhone and Simulator locations from Mac</title>
+  <meta name="description" content="A Mac tool in development for developers and QA. You'll set a simulated test location on a connected iPhone, iPad or Simulator. Join the waitlist.">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/css/shared.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-lockup" href="/" aria-label="location app home">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <nav class="header-nav" aria-label="Primary">
+        <a href="#workflow">How it will work</a>
+        <a href="#faq">FAQ</a>
+        <a href="#waitlist">Waitlist</a>
+      </nav>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
+        <div class="header-auth" data-auth-guest>
+          <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+          <a class="btn btn-ghost" href="/signup?product=location-app&intent=waitlist"><span>Create account</span></a>
+          <a class="btn btn-primary header-cta" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+        </div>
+        <div class="header-auth" data-auth-user hidden>
+          <a class="btn btn-ghost" href="/account"><span>Account</span></a>
+          <button class="btn btn-ghost" type="button" data-sign-out><span>Sign out</span></button>
+        </div>
+        <button class="menu-toggle" type="button" data-menu-button aria-expanded="false" aria-controls="site-menu" aria-label="Open menu">
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+    <nav id="site-menu" class="site-menu" hidden>
+      <a href="#workflow">How it will work</a>
+      <a href="#faq">FAQ</a>
+      <a href="#waitlist">Waitlist</a>
+      <div data-auth-guest>
+        <a href="/signin?product=location-app&intent=waitlist">Sign in</a>
+        <a href="/signup?product=location-app&intent=waitlist">Create account</a>
+      </div>
+      <div data-auth-user hidden>
+        <a href="/account">Account</a>
+        <button type="button" data-sign-out>Sign out</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero hero--dark">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="section-kicker">Developer and QA tool</p>
+          <h1 class="hero-title">Set a test location from your Mac.</h1>
+          <p class="hero-sub">A Mac app for developers and QA teams: you'll be able to set or reset a test location on an iPhone, iPad or Simulator.</p>
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+            <a class="btn" href="#workflow"><span>How it will work</span></a>
+          </div>
+          <p class="hero-note">Creating an account adds you to the location app waitlist.</p>
+        </div>
+        <div class="hero-stage hero-stage--dark" role="region" aria-label="Sample Mac location testing app window">
+          <div class="app-bar">
+            <div class="app-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span class="app-title">Simulated location · testing</span>
+            <span class="app-tag">Sample session</span>
+          </div>
+          <div class="app-body">
+            <div class="loc-grid">
+              <div class="loc-map" aria-label="Sample coordinate grid with a test pin">
+                <div class="loc-pin-ring"><div class="loc-pin-dot"></div></div>
+                <div class="loc-coords mono">Sample 35.6812° N, 139.7671° E</div>
+              </div>
+              <div class="loc-sidebar">
+                <div class="loc-box">
+                  <strong>Target device</strong>
+                  <span>Sample iPhone · USB</span>
+                  <div class="loc-status"><span class="pill pill-good">Connected</span></div>
+                </div>
+                <div class="loc-box">
+                  <strong>Session timer</strong>
+                  <span class="mono loc-timer">00:14:22</span>
+                </div>
+                <div class="loc-reset">Reset to real location</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="workflow">
+      <div class="container">
+        <div class="feature-row">
+          <div class="feature-copy">
+            <p class="section-kicker">How it will work</p>
+            <h2>Pick your device and place.</h2>
+            <p>The location app is a Mac app in development for developers and QA teams who need to check how an app behaves in another place. It will find connected devices and Simulators, let you search a place or enter coordinates, and set or reset the simulated location. Join the waitlist.</p>
+            <p>Connect an iPhone or iPad by USB or Wi-Fi, or choose a Simulator. Search for a place or enter exact coordinates.</p>
+          </div>
+          <div class="feature-visual">
+            <div class="workflow-steps">
+              <div class="rq-row">
+                <div>
+                  <strong>Open the location app on your Mac and sign in</strong>
+                  <small>with your account.</small>
+                </div>
+              </div>
+              <div class="rq-row">
+                <div>
+                  <strong>Set or reset the test location.</strong>
+                  <small>Queue the change, follow its progress, and reset when you're done. Save favourite places for next time.</small>
+                </div>
+              </div>
+              <div class="rq-row">
+                <div>
+                  <strong>Made for testing.</strong>
+                  <small>Designed for developers and QA checking location-based behaviour.</small>
+                </div>
+              </div>
+              <div class="rq-row">
+                <div>
+                  <strong>Devices and Simulators in one place.</strong>
+                  <small>Will find paired iPhones and iPads and available Simulators from your Mac.</small>
+                </div>
+              </div>
+              <div class="rq-row">
+                <div>
+                  <strong>Places you can reuse.</strong>
+                  <small>Will save favourite places, reuse recent locations, and export GPX waypoints.</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section section-divider">
+      <div class="container">
+        <p class="section-kicker">FAQ</p>
+        <h2 class="section-title">FAQ</h2>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary><span>Can I use the location app now?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div class="faq-answer">Not yet. You can join the waitlist now.</div>
+          </details>
+          <details class="faq-item">
+            <summary><span>Who is the location app for?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div class="faq-answer">Developers and QA testers who need to check how an app behaves in a different location, on a connected iPhone or iPad or in a Simulator.</div>
+          </details>
+          <details class="faq-item">
+            <summary><span>What will I need?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div class="faq-answer">A Mac with macOS 14 or later, and an iPhone or iPad connected by USB or Wi-Fi, or a Simulator.</div>
+          </details>
+          <details class="faq-item">
+            <summary><span>Will I be able to save places I test often?</span><svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <div class="faq-answer">Yes. The location app will save favourite places and recent locations, and will be able to export GPX waypoints.</div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="waitlist" class="section section-divider">
+      <div class="container">
+        <div class="waitlist-card">
+          <p class="section-kicker">Waitlist</p>
+          <h2 class="section-title">Join the waitlist</h2>
+          <p class="section-lead">Creating an account adds you to the location app waitlist.</p>
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="/signup?product=location-app&intent=waitlist"><span>Join the waitlist</span></a>
+            <a class="btn" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+          </div>
+          <p class="hero-note">Sign-up is 16+. For development and testing. By creating an account you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-simple">
+      <a class="brand-lockup" href="/" aria-label="location app">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <ul class="footer-nav-inline">
+        <li><a href="#workflow">How it will work</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="#waitlist">Waitlist</a></li>
+        <li><a href="/privacy">Privacy policy</a></li>
+        <li><a href="/terms">Terms of use</a></li>
+        <li><a href="/contact">Contact</a></li>
+      </ul>
+      <p class="footer-legal">location app</p>
+    </div>
+  </footer>
+  <script src="/js/theme.js"></script>
+  <script src="/js/header.js"></script>
+</body>
+</html>

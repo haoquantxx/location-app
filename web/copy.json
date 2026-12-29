@@ -1,0 +1,89 @@
+{
+  "productName": "location app",
+  "productSlug": "location-app",
+  "meta": {
+    "title": "Location app: test iPhone and Simulator locations from Mac",
+    "description": "A Mac tool in development for developers and QA. You'll set a simulated test location on a connected iPhone, iPad or Simulator. Join the waitlist."
+  },
+  "hero": {
+    "title": "Set a test location from your Mac.",
+    "subline": "A Mac app for developers and QA teams: you'll be able to set or reset a test location on an iPhone, iPad or Simulator."
+  },
+  "how": {
+    "title": "How it will work",
+    "lead": "The location app is a Mac app in development for developers and QA teams who need to check how an app behaves in another place. It will find connected devices and Simulators, let you search a place or enter coordinates, and set or reset the simulated location. Join the waitlist.",
+    "steps": [
+      {
+        "title": "Open the location app on your Mac and sign in",
+        "body": "with your account."
+      },
+      {
+        "title": "Pick your device and place.",
+        "body": "Connect an iPhone or iPad by USB or Wi-Fi, or choose a Simulator. Search for a place or enter exact coordinates."
+      },
+      {
+        "title": "Set or reset the test location.",
+        "body": "Queue the change, follow its progress, and reset when you're done. Save favourite places for next time."
+      }
+    ]
+  },
+  "built": {
+    "title": "What's built, and why it matters",
+    "lead": "Built so far, not open to the public yet.",
+    "items": [
+      {
+        "title": "Made for testing.",
+        "body": "Designed for developers and QA checking location-based behaviour."
+      },
+      {
+        "title": "Devices and Simulators in one place.",
+        "body": "Will find paired iPhones and iPads and available Simulators from your Mac."
+      },
+      {
+        "title": "Places you can reuse.",
+        "body": "Will save favourite places, reuse recent locations, and export GPX waypoints."
+      }
+    ]
+  },
+  "faq": [
+    {
+      "q": "Can I use the location app now?",
+      "a": "Not yet. You can join the waitlist now."
+    },
+    {
+      "q": "Who is the location app for?",
+      "a": "Developers and QA testers who need to check how an app behaves in a different location, on a connected iPhone or iPad or in a Simulator."
+    },
+    {
+      "q": "What will I need?",
+      "a": "A Mac with macOS 14 or later, and an iPhone or iPad connected by USB or Wi-Fi, or a Simulator."
+    },
+    {
+      "q": "Will I be able to save places I test often?",
+      "a": "Yes. The location app will save favourite places and recent locations, and will be able to export GPX waypoints."
+    }
+  ],
+  "cta": {
+    "primary": "Join the waitlist",
+    "createAccount": "Create a free account",
+    "waitlistLine": "Creating an account adds you to the location app waitlist.",
+    "postSignUp": "You're on the list for the location app.",
+    "signInLink": "Already have an account? Sign in",
+    "finePrint": "Sign-up is 16+. For development and testing. By creating an account you agree to the Terms and Privacy Policy."
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "email": "Email",
+    "password": "Password",
+    "forgot": "Forgot password?",
+    "show": "Show",
+    "hide": "Hide",
+    "backHome": "Back to home",
+    "notOpen": "Sign-in isn't open yet.",
+    "genericSignInError": "Email or password didn't match.",
+    "networkError": "Couldn't reach the server. Check your connection and try again. Nothing was changed.",
+    "waitlistNotOpen": "The waitlist isn't open yet.",
+    "onTheListTitle": "You're on the list"
+  }
+}

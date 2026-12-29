@@ -1,0 +1,10 @@
+{
+  "name": "location-app-front",
+  "private": true,
+  "description": "Waitlist front page for the location app",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/front.test.js"
+  },
+  "engines": { "node": ">=20" }
+}

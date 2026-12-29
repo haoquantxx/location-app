@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-product="location-app" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify email · location app</title>
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/shared.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body class="auth-page">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="auth-header">
+    <div class="container auth-header-inner">
+      <a class="brand-lockup" href="/" aria-label="location app home">
+        <img class="brand-lockup-img logo-light" src="/assets/brand/lockup-light.svg" alt="location app">
+        <img class="brand-lockup-img logo-dark" src="/assets/brand/lockup-dark.svg" alt="location app">
+      </a>
+      <div class="header-actions">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch theme" aria-pressed="false"></button>
+        <div class="header-auth" data-auth-guest>
+          <a class="btn btn-ghost" href="/signin?product=location-app&intent=waitlist"><span>Sign in</span></a>
+          <a class="btn btn-ghost" href="/signup?product=location-app&intent=waitlist"><span>Create account</span></a>
+        </div>
+        <div class="header-auth" data-auth-user hidden>
+          <a class="btn btn-ghost" href="/account"><span>Account</span></a>
+          <button class="btn btn-ghost" type="button" data-sign-out><span>Sign out</span></button>
+        </div>
+        <button class="menu-toggle" type="button" data-menu-button aria-expanded="false" aria-controls="site-menu" aria-label="Open menu">
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+    <nav id="site-menu" class="site-menu" hidden>
+      <a href="/">Back to home</a>
+      <div data-auth-guest>
+        <a href="/signin?product=location-app&intent=waitlist">Sign in</a>
+        <a href="/signup?product=location-app&intent=waitlist">Create account</a>
+      </div>
+      <div data-auth-user hidden>
+        <a href="/account">Account</a>
+        <button type="button" data-sign-out>Sign out</button>
+      </div>
+    </nav>
+  </header>
+  <main id="main" class="auth-main">
+    <section class="auth-card">
+      <h1 class="auth-title">Confirm your email</h1>
+      <p class="auth-sub">Open the confirmation link from this site. It lands on the confirm page.</p>
+      <a class="btn btn-primary btn-full" href="/"><span>Back to location app</span></a>
+    </section>
+  </main>
+  <script src="/js/theme.js"></script>
+  <script src="/js/header.js"></script>
+</body>
+</html>
